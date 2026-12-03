@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#365e4b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Привычки">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <title>Мои привычки</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 16px; background: #f6f5f2; color: #252525; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 620px; margin: 0 auto; }
+    h1 { margin: 0; font-size: 32px; }
+    .subtitle { margin: 6px 0 24px; color: #6b6b6b; }
+    form { display: flex; gap: 8px; margin-bottom: 20px; }
+    input { min-width: 0; flex: 1; padding: 12px 14px; border: 1px solid #ddd; border-radius: 12px; background: white; font: inherit; }
+    button { padding: 12px 16px; border: 0; border-radius: 12px; background: #365e4b; color: white; font: inherit; font-weight: 600; cursor: pointer; }
+    button:hover { background: #294a3a; }
+    .habit-list { display: grid; gap: 10px; }
+    .habit { display: flex; align-items: center; gap: 12px; padding: 15px; border: 1px solid #e8e6e1; border-radius: 14px; background: white; }
+    .habit.done { background: #edf5ef; }
+    .check { width: 28px; height: 28px; flex: 0 0 28px; padding: 0; border: 2px solid #aeb8af; border-radius: 50%; background: white; color: white; }
+    .done .check { border-color: #3c7955; background: #3c7955; }
+    .habit-name { flex: 1; overflow-wrap: anywhere; }
+    .done .habit-name { color: #66776a; }
+    .streak { color: #777; white-space: nowrap; font-size: 14px; }
+    .remove { padding: 5px 8px; background: transparent; color: #888; font-size: 20px; }
+    .remove:hover { background: #f4eeee; color: #a33; }
+    .empty { padding: 24px; border: 1px dashed #ccc; border-radius: 14px; color: #777; text-align: center; }
+    @media (max-width: 420px) { body { padding: 24px 14px; } h1 { font-size: 28px; } .habit { gap: 9px; padding: 12px; } .streak { font-size: 12px; } form button { padding: 12px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Мои привычки 🌱</h1>
+    <p class="subtitle" id="today"></p>
+    <form id="habit-form">
+      <input id="habit-input" maxlength="60" placeholder="Например, читать 10 минут" required>
+      <button type="submit">Добавить</button>
+    </form>
+    <section class="habit-list" id="habit-list" aria-live="polite"></section>
+  </main>
+  <script>
+    const STORAGE_KEY = "my-habits-v1";
+    const form = document.querySelector("#habit-form");
+    const input = document.querySelector("#habit-input");
+    const list = document.querySelector("#habit-list");
+    let habits = loadHabits();
+
+    function loadHabits() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+        return Array.isArray(saved) ? saved : [];
+      } catch { return []; }
+    }
+
+    function saveHabits() { localStorage.setItem(STORAGE_KEY, JSON.stringify(habits)); }
+
+    function dateKey(date) {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const day = String(date.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    }
+
+    function currentStreak(completedDates) {
+      const completed = new Set(completedDates);
+      const cursor = new Date();
+      let streak = 0;
+      if (!completed.has(dateKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+      while (completed.has(dateKey(cursor))) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      return streak;
+    }
+
+    function render() {
+      const today = new Date();
+      document.querySelector("#today").textContent = today.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+      list.replaceChildren();
+      if (habits.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "Пока привычек нет. Добавь первую!";
+        list.append(empty);
+        return;
+      }
+      for (const habit of habits) {
+        const isDone = habit.completedDates.includes(dateKey(today));
+        const card = document.createElement("article");
+        card.className = `habit${isDone ? " done" : ""}`;
+        const check = document.createElement("button");
+        check.className = "check";
+        check.type = "button";
+        check.setAttribute("aria-label", isDone ? "Снять отметку" : "Отметить выполнение");
+        check.textContent = isDone ? "✓" : "";
+        check.addEventListener("click", () => toggleHabit(habit.id));
+        const name = document.createElement("span");
+        name.className = "habit-name";
+        name.textContent = habit.name;
+        const streak = document.createElement("span");
+        streak.className = "streak";
+        streak.textContent = `🔥 ${currentStreak(habit.completedDates)}`;
+        const remove = document.createElement("button");
+        remove.className = "remove";
+        remove.type = "button";
+        remove.setAttribute("aria-label", `Удалить привычку: ${habit.name}`);
+        remove.textContent = "×";
+        remove.addEventListener("click", () => deleteHabit(habit.id));
+        card.append(check, name, streak, remove);
+        list.append(card);
+      }
+    }
+
+    function toggleHabit(id) {
+      const habit = habits.find(item => item.id === id);
+      if (!habit) return;
+      const today = dateKey(new Date());
+      habit.completedDates = habit.completedDates.includes(today)
+        ? habit.completedDates.filter(date => date !== today)
+        : [...habit.completedDates, today];
+      saveHabits();
+      render();
+    }
+
+    function deleteHabit(id) {
+      habits = habits.filter(item => item.id !== id);
+      saveHabits();
+      render();
+    }
+
+    form.addEventListener("submit", event => {
+      event.preventEvent?.();
+      event.preventDefault();
+      const name = input.value.trim();
+      if (!name) return;
+      habits.push({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name, completedDates: [] });
+      saveHabits();
+      input.value = "";
+      render();
+      input.focus();
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./service-worker.js").catch(console.error);
+    }
+
+    render();
+  </script>
+</body>
+</html>
